@@ -1,8 +1,8 @@
 {{velocity}}
 {{html clean="false"}}
-## BEGIN LIENS LOCATION
-## Seule valeur à adapter, identique dans l'affichage et DATA (racine dans ce wiki).
+## Modifier uniquement la racine du module Liens dans ce wiki.
 #set($liensRoot = 'TestPage.PAGE.Liens')
+## BEGIN LIENS LOCATION
 #set($classPath = $liensRoot.concat('.CODE.lienClass.WebHome'))
 #set($configurationClass = $liensRoot.concat('.CODE.liensConfigurationClass.WebHome'))
 #set($configurationRef = $liensRoot.concat('.CODE.Configuration.WebHome'))

@@ -20,7 +20,17 @@ public class LiensVelocityTest {
     public String getParent() { return parent; }
     public List<SpaceRef> getSpaceReferences() {
       String spaces = parent.contains(":") ? parent.substring(parent.indexOf(":") + 1) : parent;
-      return Arrays.stream(spaces.split("\\.")).map(SpaceRef::new).toList();
+      List<SpaceRef> result = new ArrayList<>();
+      SpaceRef current = null;
+      for (String part : spaces.split("\\.")) {
+        current = new SpaceRef(part, current);
+        result.add(current);
+      }
+      return result;
+    }
+    public SpaceRef getLastSpaceReference() {
+      List<SpaceRef> spaces = getSpaceReferences();
+      return spaces.get(spaces.size() - 1);
     }
     public WikiRef getWikiReference() { return new WikiRef(parent.contains(":") ? parent.substring(0, parent.indexOf(":")) : "xwiki"); }
     public String getName() { return name; }
@@ -29,7 +39,10 @@ public class LiensVelocityTest {
     public int hashCode() { return Objects.hash(parent, name); }
   }
   public static class SpaceRef {
-    final String name; SpaceRef(String name) { this.name = name; }
+    final String name;
+    final SpaceRef parent;
+    SpaceRef(String name, SpaceRef parent) { this.name = name; this.parent = parent; }
+    public SpaceRef getParent() { return parent; }
     public String getName() { return name; }
   }
   public static class WikiRef {
@@ -53,6 +66,10 @@ public class LiensVelocityTest {
       return new Ref(cut < 0 ? SPACE : text.substring(0, cut), name);
     }
     public String serialize(Ref ref) { return ref.toString(); }
+    public String serialize(SpaceRef space, String hint) {
+      if (!"local".equals(hint)) throw new IllegalArgumentException(hint);
+      return space.parent == null ? space.name : serialize(space.parent, hint) + "." + space.name;
+    }
     public String serialize(String reference) { return reference; }
     public String serialize(Ref ref, String hint) { return ref.toString(); }
   }
@@ -224,16 +241,18 @@ public class LiensVelocityTest {
       d.classProperties = new ArrayList<>(List.of("nom_lien", "lien", "definition", "type", "proprietaire"));
       wiki.definitions.put(d.ref, d); return d;
     }
+    String dataPageOverride;
     String render(String filename, String action, String... pairs) throws Exception {
       request.params.put("action", action);
       for (int i = 0; i < pairs.length; i += 2) request.params.put(pairs[i], pairs[i + 1]);
       Response response = new Response(); VelocityContext context = new VelocityContext();
       context.put("xwiki", wiki); context.put("request", request); context.put("response", response);
-      context.put("doc", wiki.getDocument(filename.startsWith("DATA/") ? moduleRoot + ".DATA.WebHome" : displayRef));
+      String dataPage = dataPageOverride == null ? moduleRoot + ".DATA.WebHome" : dataPageOverride;
+      context.put("doc", wiki.getDocument(filename.startsWith("DATA/") ? dataPage : displayRef));
       context.put("xcontext", userContext); context.put("escapetool", new Escape());
       context.put("services", Map.of("model", new Model(), "csrf", new Csrf(), "refactoring", refactoring, "icon", new Icon(), "user", new UserService(groups), "query", new Queries(wiki)));
       String template = Files.readString(ROOT.resolve(filename.equals("WebHome.xwiki") ? "Lien-test/WebHome.xwiki" : "Liens/" + filename)).replaceAll("\\{\\{[^}]*}}", "");
-      template = template.replace("#set($liensRoot = 'TestPage.PAGE.Liens')", "#set($liensRoot = '" + moduleRoot + "')");
+      if (filename.equals("WebHome.xwiki")) template = template.replace("#set($liensRoot = 'TestPage.PAGE.Liens')", "#set($liensRoot = '" + moduleRoot + "')");
       StringWriter output = new StringWriter(); ENGINE.evaluate(context, output, filename, template);
       lastRedirect = response.redirect;
       return filename.startsWith("DATA/") ? response.body.toString().trim() : output.toString();
@@ -603,8 +622,15 @@ public class LiensVelocityTest {
     String data = Files.readString(ROOT.resolve("Liens/DATA/WebHome.xwiki"));
     String begin = "## BEGIN LIENS LOCATION", end = "## END LIENS LOCATION";
     check(home.substring(home.indexOf(begin), home.indexOf(end)).equals(data.substring(data.indexOf(begin), data.indexOf(end))), "même définition de racine et références dans les deux templates");
-    for (String template : List.of(home, data)) {
-      check(template.split("TestPage", -1).length == 2 && !template.contains("['TestPage'"), "un seul emplacement à adapter par template, sans liste de stockage fixe");
+    check(home.split("TestPage", -1).length == 2 && !data.contains("TestPage"), "une seule racine à modifier, dans la page d’affichage");
+    try (var extensions = Files.list(ROOT.resolve("Lien-test/extensions"))) {
+      for (Path extension : extensions.toList())
+        check(!Files.readString(extension).contains("TestPage"), "extension indépendante de la racine : " + extension.getFileName());
+    }
+    for (String misplaced : List.of("MonEspace.Liens.Donnees.WebHome", "MonEspace.Liens.DATA.Action", "DATA.WebHome")) {
+      Fixture f = new Fixture(); f.dataPageOverride = misplaced;
+      String result = f.render("DATA/WebHome.xwiki", "create", "acronym", "A");
+      check(result.startsWith("LIENS_ERROR|") && result.contains("DATA.WebHome") && f.wiki.docs.isEmpty(), "emplacement DATA incorrect signalé avant toute écriture : " + misplaced);
     }
     for (String root : List.of("MonEspace.Liens", "Mon espace.Documentation utile.Liens")) {
       Fixture f = new Fixture(); f.moduleRoot = root; f.displayRef = root.equals("MonEspace.Liens") ? root + ".Portail.WebHome" : "Tableau de bord.Liens.WebHome"; f.wiki.admin = true;

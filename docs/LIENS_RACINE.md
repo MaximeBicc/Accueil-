@@ -1,12 +1,12 @@
 # Installer Liens sous une autre racine
 
-Dans les **deux templates** — affichage et DATA — modifier uniquement cette ligne, placée en tête du fichier :
+Modifier uniquement la ligne `$liensRoot` en haut de la **page d’affichage** (`Lien-test/WebHome.xwiki`). Pour une installation sous `MonEspace.Liens`, écrire la ligne suivante.
 
 ```velocity
 #set($liensRoot = 'MonEspace.Liens')
 ```
 
-Mettre exactement la même valeur dans les deux pages. Utiliser la référence de l’espace dans le wiki courant, sans préfixe de wiki, sans `.WebHome` à la fin et sans point final. Les noms d’espaces contenant des espaces sont pris en charge. La valeur livrée reste `TestPage.PAGE.Liens`.
+Utiliser la référence de l’espace dans le wiki courant, sans préfixe de wiki, sans `.WebHome` à la fin et sans point final. Les noms d’espaces contenant des espaces sont pris en charge. La valeur livrée reste `TestPage.PAGE.Liens`.
 
 Tous les chemins internes en découlent : service DATA, classe des fiches, classe et page des autorisations, page d’extensions, dossiers des utilisateurs et destinations de création ou de déplacement. Les listes d’espaces sont construites avec les références XWiki ; aucune liste `['TestPage', 'PAGE', ...]` ne reste à modifier.
 
@@ -24,7 +24,9 @@ Pour la racine `MonEspace.Liens`, conserver cette structure :
 | Objets JavaScript Extension et StyleSheet Extension | `MonEspace.Liens.CODE.GlossaireExtension` |
 | Fiches | `MonEspace.Liens.DATA.LIENDATA.<userid>.<identifiant>` |
 
-Changer la variable **ne copie ni les pages ni leurs objets**. Copier ou déplacer la structure XWiki complète, puis adapter la racine dans les deux contenus. Les classes et extensions doivent être installées avant de créer ou d’importer des fiches.
+Pour mettre à jour une installation existante, remplacer les deux templates et conserver la racine personnalisée en haut de l’affichage. DATA retrouve automatiquement l’espace du projet depuis sa propre référence XWiki `<racine>.DATA.WebHome`.
+
+Pour une nouvelle installation, copier ou déplacer la structure XWiki avec ses classes et ses objets d’extension aux emplacements du tableau avant de créer ou d’importer des fiches.
 
 La page d’affichage peut rester hors de cette structure, notamment sur l’ancien `Lien-test`. Le formulaire de paramètres transmet sa référence réelle pour y revenir après un enregistrement sans JavaScript. En l’absence de cette information, DATA revient sur `<racine>.WebHome` ; les retours sont limités au même wiki. Les rechargements JavaScript restent sur la page courante.
 
@@ -72,7 +74,7 @@ La même règle s’applique aux autorisations : l’objet de `<racine>.CODE.Con
 
 | Symptôme | Points à vérifier |
 | --- | --- |
-| Tableaux sans fiches | Même racine dans les deux pages, classe des objets, valeurs Type/Propriétaire, droits de lecture fonctionnels et droits natifs XWiki |
+| Tableaux sans fiches | Racine en tête de l’affichage, emplacement de DATA, classe des objets, valeurs Type/Propriétaire, droits de lecture fonctionnels et droits natifs XWiki |
 | Boutons inactifs ou présentation absente | Objets JS/CSS sur la nouvelle page d’extensions, ordre des scripts et cache du navigateur |
 | Création possible mais fiche absente de la liste | Classe réellement utilisée sur la fiche et classe attendue par l’affichage identiques |
 | Erreur lors de l’enregistrement | Page DATA à la destination dérivée, définitions de classe complètes et droits natifs sur la nouvelle structure |

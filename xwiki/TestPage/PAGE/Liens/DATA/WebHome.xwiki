@@ -1,7 +1,15 @@
 {{velocity output="false"}}
+## La page <racine>.DATA.WebHome déduit sa racine de son emplacement dans XWiki.
+#set($dataDocument = $doc.documentReference)
+#set($dataFolder = $dataDocument.lastSpaceReference)
+#if($dataDocument.name != 'WebHome' || $dataFolder.name != 'DATA' || $dataDocument.spaceReferences.size() < 2)
+  #set($discard = $response.setContentType('text/plain; charset=UTF-8'))
+  #set($discard = $response.writer.print("LIENS_ERROR|$escapetool.url('Installer cette page sous <racine>.DATA.WebHome.')"))
+  #set($discard = $xcontext.setFinished(true))
+  #stop
+#end
+#set($liensRoot = $services.model.serialize($dataFolder.parent, 'local'))
 ## BEGIN LIENS LOCATION
-## Seule valeur à adapter, identique dans l'affichage et DATA (racine dans ce wiki).
-#set($liensRoot = 'TestPage.PAGE.Liens')
 #set($classPath = $liensRoot.concat('.CODE.lienClass.WebHome'))
 #set($configurationClass = $liensRoot.concat('.CODE.liensConfigurationClass.WebHome'))
 #set($configurationRef = $liensRoot.concat('.CODE.Configuration.WebHome'))
