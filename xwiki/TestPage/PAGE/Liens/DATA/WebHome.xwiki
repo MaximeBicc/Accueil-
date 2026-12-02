@@ -1,36 +1,10 @@
 {{velocity output="false"}}
-## La page <racine>.DATA.WebHome déduit sa racine de son emplacement dans XWiki.
-#set($dataDocument = $doc.documentReference)
-#set($dataFolder = $dataDocument.lastSpaceReference)
-#if($dataDocument.name != 'WebHome' || $dataFolder.name != 'DATA' || $dataDocument.spaceReferences.size() < 2)
-  #set($discard = $response.setContentType('text/plain; charset=UTF-8'))
-  #set($discard = $response.writer.print("LIENS_ERROR|$escapetool.url('Installer cette page sous <racine>.DATA.WebHome.')"))
-  #set($discard = $xcontext.setFinished(true))
-  #stop
-#end
-#set($liensRoot = $services.model.serialize($dataFolder.parent, 'local'))
-## BEGIN LIENS LOCATION
-#set($classPath = $liensRoot.concat('.CODE.lienClass.WebHome'))
-#set($configurationClass = $liensRoot.concat('.CODE.liensConfigurationClass.WebHome'))
-#set($configurationRef = $liensRoot.concat('.CODE.Configuration.WebHome'))
-#set($liensExtensionRef = $liensRoot.concat('.CODE.GlossaireExtension'))
-#set($liensDataRef = $liensRoot.concat('.DATA.WebHome'))
-#set($dataSpace = $liensRoot.concat('.DATA.LIENDATA'))
-#set($liensHomeRef = $liensRoot.concat('.WebHome'))
-## Utiliser les références XWiki pour construire aussi les listes d'espaces.
-#set($liensRootReference = $services.model.resolveDocument($liensHomeRef))
-#set($liensWiki = $liensRootReference.wikiReference.name)
-#set($liensDataSpaces = [])
-#foreach($rootSpace in $liensRootReference.spaceReferences)
-  #set($discard = $liensDataSpaces.add($rootSpace.name))
-#end
-#set($discard = $liensDataSpaces.add('DATA'))
-#set($discard = $liensDataSpaces.add('LIENDATA'))
-## END LIENS LOCATION
-#set($className = $classPath)
+#set($className = 'TestPage.PAGE.Liens.CODE.lienClass.WebHome')
 #set($currentUser = $xcontext.user)
 #set($currentUserId = $xwiki.getDocument($currentUser).name)
 ## BEGIN LIENS PERMISSIONS — bloc identique dans l'affichage et DATA.
+#set($configurationClass = 'TestPage.PAGE.Liens.CODE.liensConfigurationClass.WebHome')
+#set($configurationRef = 'TestPage.PAGE.Liens.CODE.Configuration.WebHome')
 #set($currentUserReference = $xcontext.userReference)
 #set($isAuthenticated = $currentUserReference && $currentUserReference.name != 'XWikiGuest')
 #set($canConfigure = $xwiki.hasWikiAdminRights())
@@ -146,67 +120,11 @@
 #end
 ## END LIENS AUTHORS
 
-## BEGIN LIENS RECORD FIELDS — bloc identique dans l'affichage et DATA.
-#macro(liensReadOwner $recordDocument $recordObject)
-  #set($linkOwner = "$!recordObject.getValue('proprietaire')")
-  #if($linkOwner == '' || $linkOwner.matches('\s*'))
-    ## Ancienne fiche incomplète : utiliser uniquement son dossier dans cette racine.
-    #set($recordSpaces = $recordDocument.documentReference.spaceReferences)
-    #set($expectedSpaceCount = $liensDataSpaces.size() + 1)
-    #if($recordSpaces.size() == $expectedSpaceCount)
-      #set($ownerIndex = $recordSpaces.size() - 1)
-      #set($folderOwner = $recordSpaces.get($ownerIndex).name)
-      #set($expectedOwnerSpaces = [])
-      #set($discard = $expectedOwnerSpaces.addAll($liensDataSpaces))
-      #set($discard = $expectedOwnerSpaces.add($folderOwner))
-      #set($expectedOwnerReference = $services.model.createDocumentReference($liensWiki, $expectedOwnerSpaces, 'WebHome'))
-      #if($recordDocument.documentReference.parent.equals($expectedOwnerReference.parent))
-        #set($linkOwner = $folderOwner)
-      #end
-    #end
-  #end
-#end
-#macro(liensCheckRecordClass)
-  #set($liensSchemaError = '')
-  #set($recordClassDocument = false)
-  #set($recordClassDocument = $xwiki.getDocumentAsAuthor($classPath))
-  #if(!$recordClassDocument || $recordClassDocument.isNew())
-    #set($liensSchemaError = "La classe $classPath est absente ou inaccessible. Copiez sa définition complète avant de créer des liens.")
-  #else
-    #set($recordClass = false)
-    #set($recordClass = $recordClassDocument.getxWikiClass())
-    #set($missingRecordFields = [])
-    #foreach($recordField in ['nom_lien', 'lien', 'definition', 'type', 'proprietaire'])
-      #if(!$recordClass || !$recordClass.getEnabledPropertyNames().contains($recordField))
-        #set($discard = $missingRecordFields.add($recordField))
-      #end
-    #end
-    #if(!$missingRecordFields.isEmpty())
-      #set($liensSchemaError = "La classe $classPath doit contenir ces champs actifs : $missingRecordFields. Copiez les propriétés de la classe d'origine.")
-    #end
-  #end
-#end
-#macro(liensCheckWrittenFields $writtenObject $expectedFields)
-  #set($liensWriteError = '')
-  #if(!$writtenObject)
-    #set($liensWriteError = "Impossible de créer l'objet de classe $classPath. Vérifiez sa définition.")
-  #else
-    #foreach($writtenField in $expectedFields.entrySet())
-      #set($writtenValue = "$!writtenObject.getValue($writtenField.key)")
-      #if($writtenValue != $writtenField.value)
-        #set($liensWriteError = "Le champ $writtenField.key de $classPath n'a pas conservé sa valeur. Vérifiez sa définition et son type.")
-        #break
-      #end
-    #end
-  #end
-#end
-## END LIENS RECORD FIELDS
-
 ## BEGIN LIENS ADDRESSES — même générateur que le Glossaire.
 #macro(liensFindDestination $destinationSpaces $sourcePage)
   #set($candidateReference = false)
   #set($candidateDoc = false)
-  #set($destinationRoot = $services.model.createDocumentReference($liensWiki, $destinationSpaces, 'WebHome'))
+  #set($destinationRoot = $services.model.createDocumentReference('', $destinationSpaces, 'WebHome'))
   #set($destinationSpace = $services.model.serialize($destinationRoot.parent))
   #set($hasStableAddress = false)
   #if($sourcePage && $sourcePage.name.matches('[A-Za-z0-9]{16}'))
@@ -220,7 +138,7 @@
       #set($candidateName = $xwiki.getUniquePageName($destinationSpace))
     #end
     #if($candidateName.matches('[A-Za-z0-9]{16}'))
-      #set($candidate = $services.model.createDocumentReference($liensWiki, $destinationSpaces, $candidateName))
+      #set($candidate = $services.model.createDocumentReference('', $destinationSpaces, $candidateName))
       #set($candidateDoc = $xwiki.getDocument($candidate))
       #if($sourcePage && $candidate.equals($sourcePage.documentReference))
         #set($candidateReference = $candidate)
@@ -230,7 +148,7 @@
       #set($nestedSpaces = [])
       #set($discard = $nestedSpaces.addAll($destinationSpaces))
       #set($discard = $nestedSpaces.add($candidateName))
-      #set($nestedReference = $services.model.createDocumentReference($liensWiki, $nestedSpaces, 'WebHome'))
+      #set($nestedReference = $services.model.createDocumentReference('', $nestedSpaces, 'WebHome'))
       #if($candidateDoc.isNew() && $xwiki.getDocument($nestedReference).isNew())
         #set($candidateReference = $candidate)
         #break
@@ -380,14 +298,13 @@
     #set($resultLine = 'LIENS_AUTHORS_OK')
   #end
 #elseif($action == 'listVisible')
-  #set($query = $services.query.hql('select distinct doc.fullName from XWikiDocument doc, BaseObject obj where obj.name = doc.fullName and obj.className = :className').bindValue('className', $className))
+  #set($query = $services.query.xwql("select distinct doc.fullName from Document doc, doc.object($className) obj"))
   #foreach($fullRef in $query.execute())
     #set($targetDoc = $xwiki.getDocument($fullRef))
     #set($obj = $targetDoc.getObject($className))
     #if($obj && $xwiki.hasAccessLevel('view', $currentUser, $targetDoc.fullName))
       #set($typeValue = "$!obj.getValue('type')")
-      #liensReadOwner($targetDoc $obj)
-      #set($ownerValue = $linkOwner)
+      #set($ownerValue = "$!obj.getValue('proprietaire')")
       #liensCheckCurrentOwner($ownerValue)
       #if(($canReadCommon && $typeValue == 'commun') || ($canReadPersonal && $typeValue == 'personnel' && $isCurrentLinkOwner))
         #if($isCurrentLinkOwner) #set($ownerValue = $currentUserId) #end
@@ -410,14 +327,11 @@
     #if(!$targetRef || !$obj || $targetDoc.isNew())
       #set($error = 'ERREUR_OBJET')
     #else
-      #liensReadOwner($targetDoc $obj)
-      #set($oldOwner = $linkOwner)
+      #set($oldOwner = "$!obj.getValue('proprietaire')")
       #liensCheckCurrentOwner($oldOwner)
       #set($oldType = "$!obj.getValue('type')")
-      #set($ownerSpaces = [])
-      #set($discard = $ownerSpaces.addAll($liensDataSpaces))
-      #set($discard = $ownerSpaces.add($oldOwner))
-      #set($ownerRoot = $services.model.createDocumentReference($liensWiki, $ownerSpaces, 'WebHome'))
+      #set($ownerSpaces = ['TestPage', 'PAGE', 'Liens', 'DATA', 'LIENDATA', $oldOwner])
+      #set($ownerRoot = $services.model.createDocumentReference('', $ownerSpaces, 'WebHome'))
       #if(!$targetDoc.documentReference.getParent().equals($ownerRoot.getParent()))
         #set($error = 'ERREUR_REFERENCE')
       #elseif(($oldType == 'commun' && !$canWriteCommon) || ($oldType == 'personnel' && (!$canWritePersonal || !$isCurrentLinkOwner)) || ($oldType != 'commun' && $oldType != 'personnel'))
@@ -459,7 +373,7 @@
     #end
     #if($requestedOwner == '')
       #set($requestedOwner = $currentUserId)
-      #if($obj) #set($requestedOwner = $oldOwner) #end
+      #if($obj) #set($requestedOwner = "$!obj.getValue('proprietaire')") #end
     #end
     #set($requestedOwnerReference = false)
     #if($requestedOwner.startsWith('XWiki.') || $requestedOwner.contains(':'))
@@ -509,15 +423,8 @@
     #end
 
     #if($error == '')
-      #liensCheckRecordClass()
-      #if($liensSchemaError != '') #set($error = "LIENS_ERROR|$escapetool.url($liensSchemaError)") #end
-    #end
-
-    #if($error == '')
       ## Références construites par l'API, sans cleanName ni interpolation de chemins.
-      #set($destinationSpaces = [])
-      #set($discard = $destinationSpaces.addAll($liensDataSpaces))
-      #set($discard = $destinationSpaces.add($requestedOwner))
+      #set($destinationSpaces = ['TestPage', 'PAGE', 'Liens', 'DATA', 'LIENDATA', $requestedOwner])
       ## Création et conversion des anciennes fiches : identifiant aléatoire de 16 caractères.
       ## Les fiches déjà converties gardent leur identifiant, même si l'acronyme change.
       #liensFindDestination($destinationSpaces $targetDoc)
@@ -554,19 +461,15 @@
         #else
           #set($obj = $candidateDoc.getObject($className))
         #end
-        #set($expectedFields = {'nom_lien':$acronym, 'lien':$label, 'definition':$definition, 'type':$requestedType, 'proprietaire':$requestedOwner})
-        #if($obj)
-          #foreach($field in $expectedFields.entrySet()) #set($discard = $obj.set($field.key, $field.value)) #end
-        #end
-        #liensCheckWrittenFields($obj $expectedFields)
-        #if($liensWriteError != '')
-          #set($error = "LIENS_ERROR|$escapetool.url($liensWriteError)")
-        #else
-          #set($discard = $candidateDoc.setTitle($acronym))
-          #liensMarkStableAddress($candidateDoc)
-          #set($discard = $candidateDoc.save('Ajout / modification via interface Liens', true))
-          #set($resultLine = "GLOSSAIRE_OK|$escapetool.url($candidateDoc.fullName)|$escapetool.url($candidateDoc.name)")
-        #end
+        #set($discard = $obj.set('nom_lien', $acronym))
+        #set($discard = $obj.set('lien', $label))
+        #set($discard = $obj.set('definition', $definition))
+        #set($discard = $obj.set('type', $requestedType))
+        #set($discard = $obj.set('proprietaire', $requestedOwner))
+        #set($discard = $candidateDoc.setTitle($acronym))
+        #liensMarkStableAddress($candidateDoc)
+        #set($discard = $candidateDoc.save('Ajout / modification via interface Liens', true))
+        #set($resultLine = "GLOSSAIRE_OK|$escapetool.url($candidateDoc.fullName)|$escapetool.url($candidateDoc.name)")
       #end
     #end
   #end
@@ -574,16 +477,7 @@
 #end
 #if($action == 'settings' && "$!request.getParameter('settingsForm')" == 'true' && "$!request.getParameter('ajax')" != 'true')
   #if($resultLine == 'LIENS_SETTINGS_SAVED')
-    ## Le formulaire peut être affiché hors de la racine, comme l'ancien Lien-test.
-    #set($returnReference = $services.model.resolveDocument($liensHomeRef))
-    #set($requestedReturn = "$!request.getParameter('returnTo')")
-    #if($requestedReturn != '')
-      #set($requestedReturnReference = $services.model.resolveDocument($requestedReturn))
-      #if($requestedReturnReference.wikiReference.equals($liensRootReference.wikiReference))
-        #set($returnReference = $requestedReturnReference)
-      #end
-    #end
-    #set($discard = $response.sendRedirect($xwiki.getURL($services.model.serialize($returnReference), 'view')))
+    #set($discard = $response.sendRedirect($xwiki.getURL('TestPage.PAGE.Lien-test.WebHome', 'view')))
   #else
     #set($discard = $response.setContentType('text/html; charset=UTF-8'))
     #set($discard = $response.writer.print('<p>Les paramètres n’ont pas été enregistrés.</p><p>'))
