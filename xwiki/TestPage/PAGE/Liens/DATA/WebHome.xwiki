@@ -120,6 +120,44 @@
 #end
 ## END LIENS AUTHORS
 
+## BEGIN LIENS CREATION — bloc identique dans l’affichage et DATA.
+#macro(liensCheckRecordClass $recordClassPath)
+  #set($liensSchemaError = '')
+  #set($recordClassDocument = false)
+  #set($recordClassDocument = $xwiki.getDocumentAsAuthor($recordClassPath))
+  #if(!$recordClassDocument || $recordClassDocument.isNew())
+    #set($liensSchemaError = "La classe $recordClassPath est absente ou inaccessible. Copiez sa définition complète avant de créer des liens.")
+  #else
+    #set($recordClass = false)
+    #set($recordClass = $recordClassDocument.getxWikiClass())
+    #set($missingRecordFields = [])
+    #foreach($recordField in ['nom_lien', 'lien', 'definition', 'type', 'proprietaire'])
+      #if(!$recordClass || !$recordClass.getEnabledPropertyNames().contains($recordField))
+        #set($discard = $missingRecordFields.add($recordField))
+      #end
+    #end
+    #if(!$missingRecordFields.isEmpty())
+      #set($liensSchemaError = "La classe $recordClassPath doit contenir ces champs actifs : $missingRecordFields. Copiez les propriétés de la classe d'origine.")
+    #end
+  #end
+#end
+#macro(liensWriteNewRecord $recordClassPath $writtenObject $expectedFields)
+  #set($liensWriteError = '')
+  #if(!$writtenObject)
+    #set($liensWriteError = "Impossible de créer l'objet de classe $recordClassPath. Vérifiez sa définition.")
+  #else
+    #foreach($writtenField in $expectedFields.entrySet())
+      #set($discard = $writtenObject.set($writtenField.key, $writtenField.value))
+      #set($writtenValue = "$!writtenObject.getValue($writtenField.key)")
+      #if($writtenValue != $writtenField.value)
+        #set($liensWriteError = "Le champ $writtenField.key de $recordClassPath n'a pas conservé sa valeur. Vérifiez sa définition et son type.")
+        #break
+      #end
+    #end
+  #end
+#end
+## END LIENS CREATION
+
 ## BEGIN LIENS ADDRESSES — même générateur que le Glossaire.
 #macro(liensFindDestination $destinationSpaces $sourcePage)
   #set($candidateReference = false)
@@ -298,7 +336,7 @@
     #set($resultLine = 'LIENS_AUTHORS_OK')
   #end
 #elseif($action == 'listVisible')
-  #set($query = $services.query.xwql("select distinct doc.fullName from Document doc, doc.object($className) obj"))
+  #set($query = $services.query.hql('select distinct doc.fullName from XWikiDocument doc, BaseObject obj where obj.name = doc.fullName and obj.className = :className').bindValue('className', $className))
   #foreach($fullRef in $query.execute())
     #set($targetDoc = $xwiki.getDocument($fullRef))
     #set($obj = $targetDoc.getObject($className))
@@ -422,6 +460,11 @@
       #end
     #end
 
+    #if($error == '' && $action == 'create')
+      #liensCheckRecordClass($className)
+      #if($liensSchemaError != '') #set($error = "LIENS_ERROR|$escapetool.url($liensSchemaError)") #end
+    #end
+
     #if($error == '')
       ## Références construites par l'API, sans cleanName ni interpolation de chemins.
       #set($destinationSpaces = ['TestPage', 'PAGE', 'Liens', 'DATA', 'LIENDATA', $requestedOwner])
@@ -458,14 +501,19 @@
       #if($error == '')
         #if($action == 'create')
           #set($obj = $candidateDoc.newObject($className))
+          #set($expectedFields = {'nom_lien':$acronym, 'lien':$label, 'definition':$definition, 'type':$requestedType, 'proprietaire':$requestedOwner})
+          #liensWriteNewRecord($className $obj $expectedFields)
+          #if($liensWriteError != '') #set($error = "LIENS_ERROR|$escapetool.url($liensWriteError)") #end
         #else
           #set($obj = $candidateDoc.getObject($className))
+          #set($discard = $obj.set('nom_lien', $acronym))
+          #set($discard = $obj.set('lien', $label))
+          #set($discard = $obj.set('definition', $definition))
+          #set($discard = $obj.set('type', $requestedType))
+          #set($discard = $obj.set('proprietaire', $requestedOwner))
         #end
-        #set($discard = $obj.set('nom_lien', $acronym))
-        #set($discard = $obj.set('lien', $label))
-        #set($discard = $obj.set('definition', $definition))
-        #set($discard = $obj.set('type', $requestedType))
-        #set($discard = $obj.set('proprietaire', $requestedOwner))
+      #end
+      #if($error == '')
         #set($discard = $candidateDoc.setTitle($acronym))
         #liensMarkStableAddress($candidateDoc)
         #set($discard = $candidateDoc.save('Ajout / modification via interface Liens', true))

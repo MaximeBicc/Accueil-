@@ -8,6 +8,7 @@ import org.apache.velocity.app.VelocityEngine;
 
 /** Exécute les véritables templates Velocity avec une API XWiki simulée. */
 public class LiensVelocityTest {
+  static final String LINK_CLASS = "TestPage.PAGE.Liens.CODE.lienClass.WebHome";
   static final String SPACE = "TestPage.PAGE.Liens.DATA.LIENDATA.Test";
   static final Path ROOT = Path.of("xwiki/TestPage/PAGE");
   static final List<String> SPACES = List.of("TestPage", "PAGE", "Liens", "DATA", "LIENDATA", "Test");
@@ -57,8 +58,8 @@ public class LiensVelocityTest {
   public static class Doc {
     final Wiki wiki; final Ref ref; Obj obj; String objClass = "", title = "", content = ""; int saves;
     Doc(Wiki wiki, Ref ref) { this.wiki = wiki; this.ref = ref; }
-    public boolean isNew() { return !wiki.docs.containsKey(ref) && !wiki.profiles.containsKey(ref); }
-    public Obj getObject(String type) { return objClass.equals(type) || (objClass.equals("") && type.endsWith("lienClass.WebHome")) ? obj : null; }
+    public boolean isNew() { return !wiki.docs.containsKey(ref) && !wiki.profiles.containsKey(ref) && !ref.toString().equals(wiki.linkClass); }
+    public Obj getObject(String type) { return objClass.equals(type) || (objClass.equals("") && type.equals(LINK_CLASS)) ? obj : null; }
     public Obj newObject(String type) { obj = new Obj(); objClass = type; obj.missingField = wiki.missingField; return obj; }
     public String getFullName() { return ref.toString(); }
     public String getName() { return ref.name; }
@@ -71,13 +72,21 @@ public class LiensVelocityTest {
     public void save(String message, boolean minor) {
       if (!wiki.refuseSave) { saves++; (objClass.equals("XWiki.XWikiUsers") ? wiki.profiles : wiki.docs).put(ref, this); }
     }
+    public ClassDef getxWikiClass() { return new ClassDef(wiki.linkFields); }
     public String getVersion() { return "1." + (saves + 1); }
+  }
+  public static class ClassDef {
+    final List<String> fields;
+    ClassDef(List<String> fields) { this.fields = fields; }
+    public List<String> getEnabledPropertyNames() { return fields; }
   }
   public static class Extension { public void use(String ignored) {} }
   public static class Wiki {
     final Map<Ref, Doc> docs = new LinkedHashMap<>();
     final Map<Ref, Doc> profiles = new LinkedHashMap<>();
     boolean allowed = true, admin, configurationReadable = true, refuseSave, emptyUserQuery; String missingField = "";
+    String linkClass = LINK_CLASS;
+    final List<String> linkFields = new ArrayList<>(List.of("nom_lien", "lien", "definition", "type", "proprietaire"));
     final Deque<String> pageNames = new ArrayDeque<>();
     int uniqueCalls;
     public String getUniquePageName(String space) {
@@ -198,6 +207,7 @@ public class LiensVelocityTest {
       request.params.put("form_token", "test-token");
       wiki.profile("Test", "Test", ""); wiki.profile("Autre", "Autre", "auteur");
     }
+    String moduleRoot = "TestPage.PAGE.Liens";
     String render(String filename, String action, String... pairs) throws Exception {
       request.params.put("action", action);
       for (int i = 0; i < pairs.length; i += 2) request.params.put(pairs[i], pairs[i + 1]);
@@ -207,6 +217,8 @@ public class LiensVelocityTest {
       context.put("xcontext", userContext); context.put("escapetool", new Escape());
       context.put("services", Map.of("model", new Model(), "csrf", new Csrf(), "refactoring", refactoring, "icon", new Icon(), "user", new UserService(groups), "query", new Queries(wiki)));
       String template = Files.readString(ROOT.resolve(filename.equals("WebHome.xwiki") ? "Lien-test/WebHome.xwiki" : "Liens/" + filename)).replaceAll("\\{\\{[^}]*}}", "");
+      template = template.replace("TestPage.PAGE.Liens", moduleRoot)
+          .replace("'TestPage', 'PAGE', 'Liens'", "'" + String.join("', '", moduleRoot.split("\\.")) + "'");
       StringWriter output = new StringWriter(); ENGINE.evaluate(context, output, filename, template);
       return filename.startsWith("DATA/") ? response.body.toString().trim() : output.toString();
     }
@@ -250,11 +262,25 @@ public class LiensVelocityTest {
   }
   public static class Queries {
     final Wiki wiki; Queries(Wiki wiki) { this.wiki = wiki; }
-    String query;
-    public Queries xwql(String query) { this.query = query; return this; }
+    String query, className;
+    public Queries xwql(String query) { this.query = query; this.className = null; return this; }
+    public Queries hql(String query) { this.query = query; this.className = null; return this; }
+    public Queries bindValue(String key, String value) {
+      if (!key.equals("className") || !query.contains(":className")) throw new IllegalArgumentException(key);
+      this.className = value;
+      return this;
+    }
     public List<String> execute() {
       if (query.contains("XWiki.XWikiUsers")) return wiki.emptyUserQuery ? List.of() : wiki.profiles.values().stream().map(Doc::getFullName).sorted().toList();
-      return wiki.docs.values().stream().filter(d -> query.contains("XWiki.XWikiGroups") ? d.objClass.equals("XWiki.XWikiGroups") : d.getObject("TestPage.PAGE.Liens.CODE.lienClass.WebHome") != null).map(Doc::getFullName).toList();
+      if (query.contains("XWiki.XWikiGroups")) return wiki.docs.values().stream().filter(d -> d.objClass.equals("XWiki.XWikiGroups")).map(Doc::getFullName).toList();
+      String queriedClass = className;
+      if (queriedClass == null) {
+        int start = query.indexOf("doc.object(") + "doc.object(".length();
+        queriedClass = query.substring(start, query.indexOf(')', start));
+        if (queriedClass.contains(" ")) throw new IllegalArgumentException("Invalid unquoted XWQL class: " + queriedClass);
+      }
+      String selectedClass = queriedClass;
+      return wiki.docs.values().stream().filter(d -> d.getObject(selectedClass) != null).map(Doc::getFullName).toList();
     }
   }
   static final String CONFIG_CLASS = "TestPage.PAGE.Liens.CODE.liensConfigurationClass.WebHome";
@@ -565,8 +591,41 @@ public class LiensVelocityTest {
     result = f.render("DATA/WebHome.xwiki", "save", "targetRef", first.getFullName(), "acronym", "SITE", "proprietaire", "Autre");
     check(result.equals("ERREUR_NOM_INDISPONIBLE") && !first.isNew() && conflict.saves == 1 && f.refactoring.calls == 0, "déplacement stable refusé en cas de collision sans écraser ni modifier l'identifiant");
   }
+  static void relocatedCreationTests() throws Exception {
+    Fixture f = new Fixture();
+    f.moduleRoot = "Espace de travail.Liens";
+    f.wiki.linkClass = f.moduleRoot + ".CODE.lienClass.WebHome";
+    f.groups.manager = true;
+    f.wiki.add("AUTRE_INSTALLATION", "AUTRE_INSTALLATION");
+    f.render("WebHome.xwiki", "checkAndCreate", "acronyme", "FICHE_PRIVEE", "libelle", "Domaine", "definition", "Description", "type", "personnel");
+    String result = f.render("DATA/WebHome.xwiki", "create", "acronym", "FICHE_COMMUNE", "label", "Domaine", "definition", "Description", "type", "commun");
+    check(result.startsWith("GLOSSAIRE_OK|"), "création DATA dans une racine dont le nom contient des espaces");
+    Doc created = savedDoc(f, result);
+    check(created.ref.parent.equals(f.moduleRoot + ".DATA.LIENDATA.Test") && created.objClass.equals(f.wiki.linkClass), "la fiche porte la classe du nouvel emplacement");
+    String html = f.render("WebHome.xwiki", "");
+    check(html.contains("class=\"main-term-row\" data-acronym=\"FICHE_PRIVEE\"")
+        && html.contains("class=\"secondary-term-row\" data-acronym=\"FICHE_COMMUNE\"")
+        && html.contains("class=\"term-row\" data-full-ref=\"" + created.getFullName() + "\"")
+        && !html.contains(">AUTRE_INSTALLATION<"), "les tableaux et la popup utilisent les objets de la nouvelle classe");
+    String visible = f.render("DATA/WebHome.xwiki", "listVisible");
+    check(visible.contains("|FICHE_PRIVEE|") && visible.contains("|FICHE_COMMUNE|") && !visible.contains("AUTRE_INSTALLATION"), "l’aperçu Excel retrouve la même liste de fiches");
+  }
+  static void incompleteCreationTests() throws Exception {
+    for (String missing : List.of("classe", "proprietaire", "type")) {
+      Fixture f = new Fixture();
+      if (missing.equals("classe")) f.wiki.linkClass = "Autre.Classe";
+      else if (missing.equals("proprietaire")) f.wiki.linkFields.remove(missing);
+      else f.wiki.missingField = missing;
+      String html = f.render("WebHome.xwiki", "checkAndCreate", "acronyme", "INVISIBLE", "libelle", "Domaine", "definition", "Description", "type", "personnel");
+      check(html.contains("alert-danger") && html.contains(missing) && f.wiki.docs.isEmpty(), "création manuelle refusée avec un diagnostic : " + missing);
+      String result = f.render("DATA/WebHome.xwiki", "create", "acronym", "INVISIBLE", "label", "Domaine", "definition", "Description");
+      check(result.startsWith("LIENS_ERROR|") && result.contains(missing) && f.wiki.docs.isEmpty(), "création DATA refusée avec un diagnostic : " + missing);
+    }
+  }
   public static void main(String[] args) throws Exception {
     ENGINE.init();
+    relocatedCreationTests();
+    incompleteCreationTests();
     Fixture f = new Fixture(); Doc source = f.wiki.add("API", "API");
     String result = f.save(source.getFullName(), "NOUVEAU");
     check(result.startsWith("GLOSSAIRE_OK|"), "renommage : " + result);

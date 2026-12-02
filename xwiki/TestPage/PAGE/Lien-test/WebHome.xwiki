@@ -132,6 +132,44 @@ $xwiki.ssx.use("TestPage.PAGE.Liens.CODE.GlossaireExtension")
 #end
 ## END LIENS AUTHORS
 
+## BEGIN LIENS CREATION — bloc identique dans l’affichage et DATA.
+#macro(liensCheckRecordClass $recordClassPath)
+  #set($liensSchemaError = '')
+  #set($recordClassDocument = false)
+  #set($recordClassDocument = $xwiki.getDocumentAsAuthor($recordClassPath))
+  #if(!$recordClassDocument || $recordClassDocument.isNew())
+    #set($liensSchemaError = "La classe $recordClassPath est absente ou inaccessible. Copiez sa définition complète avant de créer des liens.")
+  #else
+    #set($recordClass = false)
+    #set($recordClass = $recordClassDocument.getxWikiClass())
+    #set($missingRecordFields = [])
+    #foreach($recordField in ['nom_lien', 'lien', 'definition', 'type', 'proprietaire'])
+      #if(!$recordClass || !$recordClass.getEnabledPropertyNames().contains($recordField))
+        #set($discard = $missingRecordFields.add($recordField))
+      #end
+    #end
+    #if(!$missingRecordFields.isEmpty())
+      #set($liensSchemaError = "La classe $recordClassPath doit contenir ces champs actifs : $missingRecordFields. Copiez les propriétés de la classe d'origine.")
+    #end
+  #end
+#end
+#macro(liensWriteNewRecord $recordClassPath $writtenObject $expectedFields)
+  #set($liensWriteError = '')
+  #if(!$writtenObject)
+    #set($liensWriteError = "Impossible de créer l'objet de classe $recordClassPath. Vérifiez sa définition.")
+  #else
+    #foreach($writtenField in $expectedFields.entrySet())
+      #set($discard = $writtenObject.set($writtenField.key, $writtenField.value))
+      #set($writtenValue = "$!writtenObject.getValue($writtenField.key)")
+      #if($writtenValue != $writtenField.value)
+        #set($liensWriteError = "Le champ $writtenField.key de $recordClassPath n'a pas conservé sa valeur. Vérifiez sa définition et son type.")
+        #break
+      #end
+    #end
+  #end
+#end
+## END LIENS CREATION
+
 ## BEGIN LIENS ADDRESSES — même générateur que le Glossaire.
 #macro(liensFindDestination $destinationSpaces $sourcePage)
   #set($candidateReference = false)
@@ -188,6 +226,7 @@ $xwiki.ssx.use("TestPage.PAGE.Liens.CODE.GlossaireExtension")
   #set($libelleInput = "$!request.getParameter('libelle')")
   #set($definitionInput = "$!request.getParameter('definition')")
   #set($typeInput = "$!request.getParameter('type')")
+  #liensCheckRecordClass($classPath)
   #if($request.getMethod() != 'POST')
     #set($createError = 'Cette action nécessite une requête POST.')
   #elseif($userId == 'XWikiGuest' || !$services.csrf.isTokenValid($request.getParameter('form_token')))
@@ -200,6 +239,8 @@ $xwiki.ssx.use("TestPage.PAGE.Liens.CODE.GlossaireExtension")
     #set($createError = 'Type invalide.')
   #elseif(($typeInput == 'commun' && !$canWriteCommon) || ($typeInput == 'personnel' && !$canWritePersonal))
     #set($createError = 'Vous ne disposez pas du droit d’écriture pour cet onglet.')
+  #elseif($liensSchemaError != '')
+    #set($createError = $liensSchemaError)
   #else
     #set($ownerSpaces = ['TestPage', 'PAGE', 'Liens', 'DATA', 'LIENDATA', $userId])
     #set($alreadyExists = false)
@@ -221,22 +262,24 @@ $xwiki.ssx.use("TestPage.PAGE.Liens.CODE.GlossaireExtension")
     #elseif(!$xwiki.hasAccessLevel('edit', $user, $newPage.fullName))
       #set($createError = 'Droits de création insuffisants.')
     #else
+      #set($newObj = false)
       #set($newObj = $newPage.newObject($classPath))
-      #set($discard = $newObj.set('nom_lien', $acronymeInput))
-      #set($discard = $newObj.set('lien', $libelleInput))
-      #set($discard = $newObj.set('definition', $definitionInput))
-      #set($discard = $newObj.set('type', $typeInput))
-      #set($discard = $newObj.set('proprietaire', $userId))
-      #set($discard = $newPage.setTitle($acronymeInput))
-      #liensMarkStableAddress($newPage)
-      #set($discard = $newPage.save('Ajout via interface Liens', true))
-      #set($status = 'success')
-      #if($alreadyExists) #set($status = 'warning') #end
-      #set($discard = $request.session.setAttribute('liens_status', $status))
-      #set($discard = $request.session.setAttribute('liens_msg', $acronymeInput))
-      #set($discard = $request.session.setAttribute('liens_url', $newPage.getURL()))
-      #set($discard = $response.sendRedirect($doc.getURL()))
-      #stop
+      #set($expectedFields = {'nom_lien':$acronymeInput, 'lien':$libelleInput, 'definition':$definitionInput, 'type':$typeInput, 'proprietaire':$userId})
+      #liensWriteNewRecord($classPath $newObj $expectedFields)
+      #if($liensWriteError != '')
+        #set($createError = $liensWriteError)
+      #else
+        #set($discard = $newPage.setTitle($acronymeInput))
+        #liensMarkStableAddress($newPage)
+        #set($discard = $newPage.save('Ajout via interface Liens', true))
+        #set($status = 'success')
+        #if($alreadyExists) #set($status = 'warning') #end
+        #set($discard = $request.session.setAttribute('liens_status', $status))
+        #set($discard = $request.session.setAttribute('liens_msg', $acronymeInput))
+        #set($discard = $request.session.setAttribute('liens_url', $newPage.getURL()))
+        #set($discard = $response.sendRedirect($doc.getURL()))
+        #stop
+      #end
     #end
   #end
   #if($createError != '')
@@ -316,8 +359,8 @@ $xwiki.ssx.use("TestPage.PAGE.Liens.CODE.GlossaireExtension")
 
 #set($documentRefs = [])
 #if($canReadPersonal || $canReadCommon)
-  #set($statement = "select distinct doc.fullName from Document doc, doc.object($classPath) obj")
-  #set($documentRefs = $services.query.xwql($statement).execute())
+  #set($statement = 'select distinct doc.fullName from XWikiDocument doc, BaseObject obj where obj.name = doc.fullName and obj.className = :className')
+  #set($documentRefs = $services.query.hql($statement).bindValue('className', $classPath).execute())
 #end
 
 ## ----- TAB1 ----- ##
@@ -802,12 +845,7 @@ $xwiki.ssx.use("TestPage.PAGE.Liens.CODE.GlossaireExtension")
                     </tr>
                   </thead>
                   <tbody>
-                    ## 2. On cherche TOUS les documents qui possèdent cette classe spécifique
-                    #set ($statement = "select distinct doc.fullName from Document doc, doc.object($classPath) obj")
-                    #set ($query = $services.query.xwql($statement))
-                    #set ($documentNames = $query.execute())
-                    ## 3. On boucle sur chaque document trouvé
-                    #foreach ($docName in $documentNames)
+                    #foreach ($docName in $documentRefs)
 
                       ## On charge la page
                       #set ($targetDoc = $xwiki.getDocument($docName))
